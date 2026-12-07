@@ -4295,10 +4295,9 @@ def process_message_background(text, chat_id, sender_name, msg_date=None,
 
         print(f"[TRACE] model call start chat={chat_id}")
         print(f"[DEBUG] Bot 被唤醒，调用 AI...")
-        typing_stop = start_typing_indicator(chat_id)
-
         shared_update = home_shared.select_update(owner_id=CECI_ID,chat_id=chat_id,
             sender_id=sender_id,chat_kind=chat_type,message_id=msg_id,sender_is_bot=sender_is_bot)
+        typing_stop = start_typing_indicator(chat_id)
         # Keep images format-neutral here; each API route converts them to its own protocol.
         try:
             if image_b64:
