@@ -30,6 +30,7 @@ import lock_guard
 import owner_dm
 import home_tools
 import home_shared
+import model_route_policy
 import home_sync
 import image_reply_policy
 
@@ -1705,7 +1706,7 @@ def _call_ai_simple(prompt, max_tokens=500):
         base = base_url.rstrip("/")
         if api_format == "openai":
             headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-            body = {"model": random.choice(models), "max_tokens": max_tokens,
+            body = {"model": model_route_policy.choose(models), "max_tokens": max_tokens,
                     "messages": [{"role": "user", "content": prompt}]}
             resp = requests.post(f"{base}/chat/completions", headers=headers, json=body, timeout=60)
             result = resp.json()
@@ -1717,7 +1718,7 @@ def _call_ai_simple(prompt, max_tokens=500):
                 return (choice.get("message") or {}).get("content", "").strip()
         else:
             headers = {"x-api-key": api_key, "content-type": "application/json", "anthropic-version": "2023-06-01"}
-            body = {"model": random.choice(models), "max_tokens": max_tokens,
+            body = {"model": model_route_policy.choose(models), "max_tokens": max_tokens,
                     "messages": [{"role": "user", "content": prompt}]}
             resp = requests.post(f"{base}/messages", headers=headers, json=body, timeout=60)
             result = resp.json()
@@ -1737,7 +1738,7 @@ def _call_ai_simple(prompt, max_tokens=500):
     except Exception as e:
         print(f"[WARN] 主API(simple)失败: {e}")
 
-    if BACKUP_API_KEY and BACKUP_BASE_URL and BACKUP_MODELS:
+    if model_route_policy.backup_allowed(BACKUP_API_KEY, BACKUP_BASE_URL, BACKUP_MODELS):
         try:
             return _try_call(BACKUP_BASE_URL, BACKUP_API_KEY, BACKUP_API_FORMAT, BACKUP_MODELS)
         except Exception as e:
@@ -2505,7 +2506,7 @@ def call_claude(user_content, memory, history, current_user_time, is_group=False
         """按顺序逐个模型尝试，成功即返回；识别安全拦截自动换下一个模型"""
         b = api_base.rstrip("/")
         route_messages, image_count = _messages_for_api_format(messages, api_format)
-        for model in models:
+        for model in model_route_policy.models(models):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
@@ -2525,7 +2526,7 @@ def call_claude(user_content, memory, history, current_user_time, is_group=False
                     body = {"model": model, "max_tokens": 1500,
                             "system": _anthropic_system(system_static, system_dynamic, b), "messages": route_messages}
                     resp = requests.post(f"{b}/messages", headers=headers, json=body, timeout=request_timeout)
-                    for _retry in range(2):
+                    for _retry in range(model_route_policy.cache_retry_count()):
                         if not _cache_marker_rejected(resp, body, b):
                             break
                         remaining = deadline - time.monotonic()
@@ -2602,7 +2603,7 @@ def call_claude(user_content, memory, history, current_user_time, is_group=False
         print(f"[WARN] 主API失败: {e}")
 
     # 主API挂了，试备用
-    if BACKUP_API_KEY and BACKUP_BASE_URL and BACKUP_MODELS:
+    if model_route_policy.backup_allowed(BACKUP_API_KEY, BACKUP_BASE_URL, BACKUP_MODELS):
         print(f"[INFO] 切换到备用API...")
         try:
             reply = _run_api_with_deadline(
@@ -3962,7 +3963,7 @@ def _call_ai_for_bio(system_prompt, user_prompt, max_tokens=100):
         if API_FORMAT == "openai":
             headers = {"Authorization": f"Bearer {CLAUDE_KEY}", "Content-Type": "application/json"}
             body = {
-                "model": random.choice(CLAUDE_MODELS),
+                "model": model_route_policy.choose(CLAUDE_MODELS),
                 "max_tokens": max_tokens,
                 "messages": [
                     {"role": "system", "content": system_prompt},
@@ -3976,7 +3977,7 @@ def _call_ai_for_bio(system_prompt, user_prompt, max_tokens=100):
         else:
             headers = {"x-api-key": CLAUDE_KEY, "content-type": "application/json", "anthropic-version": "2023-06-01"}
             body = {
-                "model": random.choice(CLAUDE_MODELS),
+                "model": model_route_policy.choose(CLAUDE_MODELS),
                 "max_tokens": max_tokens,
                 "system": system_prompt,
                 "messages": [{"role": "user", "content": user_prompt}],
