@@ -149,7 +149,7 @@ MEMORY_HUB_URL = os.environ.get("MEMORY_HUB_URL", "")  # e.g. http://172.245.180
 MEMORY_HUB_SECRET = os.environ.get("MEMORY_HUB_SECRET", "")
 AI_ID = os.environ.get("AI_ID", "")  # cloudy / lucien / jasper
 MEMORY_NOTIFY = os.environ.get("MEMORY_NOTIFY", "").lower() in ("1", "true", "yes")
-MEMORY_RECALL_ENABLED = os.environ.get("MEMORY_RECALL_ENABLED", "true").lower() in ("1", "true", "yes")
+MEMORY_RECALL_ENABLED = os.environ.get("MEMORY_RECALL_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
 CONTEXT_DEBUG = os.environ.get("CONTEXT_DEBUG", "false").lower() in ("1", "true", "yes")
 
 # 人格
