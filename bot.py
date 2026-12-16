@@ -2527,8 +2527,10 @@ def call_claude(user_content, memory, history, current_user_time, is_group=False
         messages[-1]["content"] = _attach_current_images(messages[-1]["content"], user_content)
 
     if shared_update is not None:
-        if is_group or external_data or image_reply_optional or isinstance(user_content,list):
-            raise home_shared.Refused("共享口粮试用暂只支持主人私聊文字")
+        if (is_group != (shared_update["chat_kind"] in home_shared.GROUP_KINDS)
+                or str(chat_id)!=shared_update["chat_id"] or external_data
+                or image_reply_optional or isinstance(user_content,list)):
+            raise home_shared.Refused("共享口粮仅支持当前会话文字")
         shared_messages = [{"role":"system","content":_plain_system(system_static,system_dynamic)}]+messages
         payload_verified = continuity_probe.payload({"messages": shared_messages}, "shared") if continuity_probe is not None else False
         reply = home_shared.generate(shared_update, shared_messages)
@@ -4373,7 +4375,9 @@ def process_message_background(text, chat_id, sender_name, msg_date=None,
         print(f"[TRACE] model call start chat={chat_id}")
         print(f"[DEBUG] Bot 被唤醒，调用 AI...")
         shared_update = home_shared.select_update(owner_id=CECI_ID,chat_id=chat_id,
-            sender_id=sender_id,chat_kind=chat_type,message_id=msg_id,sender_is_bot=sender_is_bot)
+            sender_id=sender_id,chat_kind=chat_type,message_id=msg_id,sender_is_bot=sender_is_bot,
+            group_ids=set(PRIVATE_CHATS)|set(PROACTIVE_CHAT_IDS)|set(ALLOWED_IDS),
+            private_group_ids=set(PRIVATE_CHATS),group_text=not (image_b64 or is_voice))
         typing_stop = start_typing_indicator(chat_id)
         # Keep images format-neutral here; each API route converts them to its own protocol.
         try:
