@@ -1,0 +1,68 @@
+"""Explicit owner-private commands for the Home-hosted native Jasper session."""
+import json
+import re
+import time
+
+import home_shared
+import home_tools
+
+COMMAND=re.compile(r"^/(agy(?:_on|_off|_status|_reset)?)(?:@([A-Za-z0-9_]+))?(?:\s|$)",re.I)
+OPS={"agy_on":"enable","agy_off":"disable","agy_status":"status","agy_reset":"reset","agy":"turn"}
+HELP="原生 Agent：/agy_on 启用，/agy 你的消息，/agy_status 查状态，/agy_off 关闭，/agy_reset 新会话。普通消息仍使用原口粮。"
+ERRORS={"native_service_offline":"专用服务尚未启动","native_request_unconfirmed":"请求未确认，可能已提交","agent_disabled":"原生 Agent 未启用，请先 /agy_on","agent_busy":"狗蛋正在处理另一条请求","already_claimed":"这条请求已经提交过","session_reset_required":"上次会话未确认，请用 /agy_reset 显式开启新会话"}
+
+def is_command(text):
+    return isinstance(text,str) and COMMAND.match(text.strip()) is not None
+
+def parse_owner_command(msg,*,owner_id,sender_id,sender_is_bot,bot_username,max_age,now=None):
+    text=msg.get("text")
+    if not isinstance(text,str): return None
+    match=COMMAND.match(text.strip())
+    if not match: return None
+    if match.group(2) and match.group(2).lower()!=str(bot_username or "").lower().lstrip("@"):
+        return None
+    chat=msg.get("chat") or {}
+    owner=home_shared._id(owner_id)
+    if (not owner or chat.get("type")!="private" or home_shared._id(chat.get("id"))!=owner
+            or home_shared._id(sender_id)!=owner or sender_is_bot or not home_shared._id(msg.get("message_id"))
+            or any(msg.get(k) for k in ("forward_origin","forward_date","forward_from","forward_from_chat","is_automatic_forward","via_bot","sender_chat"))):
+        return None
+    stamp=msg.get("date")
+    current=time.time() if now is None else now
+    if type(stamp) not in (int,float) or current-stamp>max_age or stamp-current>60: return None
+    op=OPS[match.group(1).lower()]
+    tail=text.strip()[match.end():].strip()
+    if op=="turn" and not tail: return {"help":True}
+    if op!="turn" and tail: return {"help":True}
+    if op=="turn" and len(tail.encode("utf-8"))>16384: return {"help":True}
+    d={"op":op,"chat_kind":"private","chat_id":owner,"sender_id":owner,"message_id":home_shared._id(msg["message_id"])}
+    if op=="turn":d["text"]=tail
+    return d
+
+def execute(d,*,transport=None):
+    if d.get("help"):return HELP
+    try:
+        base,headers=home_shared._request_context()
+        wire=json.dumps(d,ensure_ascii=False,separators=(",",":")).encode()
+        code,raw=(transport or home_tools._post)(base+"/api/outing/tg-jasper-agent",wire,headers,time.monotonic()+110)
+        data=json.loads(raw)
+    except Exception:
+        return "⚠️ 原生 Agent 请求未确认，未自动重发，也没有换粮。"
+    if code!=200 or not isinstance(data,dict) or data.get("ok") is not True:
+        detail=data.get("detail") if isinstance(data,dict) and isinstance(data.get("detail"),str) else None
+        return "⚠️ "+ERRORS.get(detail,"原生 Agent 暂不可用")+"；没有自动重发或换粮。"
+    if d["op"]=="turn":
+        result=data.get("text")
+        if not isinstance(result,str) or not result.strip():return "⚠️ 原生答复未确认，未自动重发。"
+        return result
+    state=data.get("state")
+    if state=="offline":return "专用 Agent 服务尚未启动，普通口粮仍可用。"
+    if state not in ("enabled","disabled"):return "⚠️ Agent 状态未确认。"
+    if d["op"]=="reset":return "已开启新的原生 Agent 会话。"
+    return "原生 Agent："+("已启用（使用 /agy 加消息来聊天）" if state=="enabled" else "已关闭") + ("；当前正在处理请求" if data.get("busy") else "")+("；需要 /agy_reset" if data.get("reset_required") else "")
+
+def deliver(d,send):
+    result=execute(d)
+    # Native answer is displayed as text, never interpreted as an action tag.
+    for i in range(0,len(result),1500):
+        send(result[i:i+1500],i==0)
