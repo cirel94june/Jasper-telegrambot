@@ -31,6 +31,7 @@ import owner_dm
 import home_tools
 import tg_draw
 import home_shared
+import native_agent
 import home_sync
 import image_reply_policy
 import continuity_delivery
@@ -5087,6 +5088,17 @@ def webhook():
         return "ok"
 
     user_text = msg.get("text", "") or msg.get("caption", "") or ""
+    # Native Agent is an explicit owner-private command, never ordinary chat,
+    # group activity, background wake, or a fallback model.
+    if native_agent.is_command(user_text):
+        command=native_agent.parse_owner_command(msg,owner_id=CECI_ID,sender_id=sender_id,
+            sender_is_bot=sender_is_bot,bot_username=BOT_USERNAME,max_age=MAX_MESSAGE_AGE)
+        if command is not None:
+            def deliver_native():
+                native_agent.deliver(command,lambda text,first:send_telegram(
+                    chat_id,text,reply_to_message_id=msg.get("message_id") if first else None))
+            Thread(target=deliver_native,daemon=True).start()
+        return "ok"
     _sync_chat = _home_sync_chat()
     _is_owner = bool(CECI_ID) and str(sender_id) == CECI_ID
     home_sync.observe(msg, chat_id, user_text, target_chat=_sync_chat, bot_id=BOT_ID, sender_name=sender_name,
