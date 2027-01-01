@@ -806,7 +806,7 @@ def _is_standby_runtime():
 
 def configure_deployment_webhook():
     """Preserve the configured primary deployment; verify and authenticate the existing URL."""
-    _start_webhook_auth()
+    _ensure_webhook_auth_worker()
 
 
 def fetch_memory(chat_id=""):
@@ -5512,7 +5512,27 @@ def webhook():
 
 @app.route("/health", methods=["GET"])
 def health():
-    return "alive", 200, {"X-Webhook-Auth-Ready": "1" if _WEBHOOK_AUTH_READY else "0"}
+    return "alive", 200, {"X-Webhook-Auth-Ready": "1" if _WEBHOOK_AUTH_READY else "0", "Cache-Control": "no-store"}
+
+
+_WEBHOOK_AUTH_START_LOCK = Lock()
+_WEBHOOK_AUTH_STARTED_PID = None
+
+
+def _ensure_webhook_auth_worker():
+    global _WEBHOOK_AUTH_STARTED_PID
+    pid = os.getpid()
+    with _WEBHOOK_AUTH_START_LOCK:
+        if _WEBHOOK_AUTH_STARTED_PID == pid:
+            return
+        _WEBHOOK_AUTH_STARTED_PID = pid
+        Thread(target=_start_webhook_auth, daemon=True).start()
+
+
+@app.before_request
+def _start_auth_in_serving_worker():
+    # Register in the actual WSGI serving process, never a preloaded master.
+    _ensure_webhook_auth_worker()
 
 
 RUNTIME_TASKS_LOCK = Lock()
